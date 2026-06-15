@@ -10,6 +10,16 @@ export interface Plan {
   sections: SectionSpec[];
 }
 
+export interface Allocation extends SectionSpec {
+  tokens: number;
+}
+
+export interface AllocationResult {
+  window: number;
+  allocations: Allocation[];
+  unallocated: number;
+}
+
 export class PlanError extends Error {
   constructor(message: string) {
     super(message);
@@ -80,4 +90,68 @@ export function parsePlan(text: string): Plan {
     }
   }
   return { window, sections };
+}
+
+function total(values: number[]): number {
+  return values.reduce((sum, value) => sum + value, 0);
+}
+
+export function allocate(plan: Plan, window: number): AllocationResult {
+  if (!Number.isInteger(window) || window <= 0) {
+    throw new PlanError('window must be a positive integer');
+  }
+
+  const tokens = plan.sections.map((section) => section.min);
+  const minimumTotal = total(tokens);
+  if (minimumTotal > window) {
+    throw new PlanError(`minimum budgets total ${minimumTotal}, above window ${window}`);
+  }
+
+  const maximumTotal = total(plan.sections.map((section) => section.max));
+  let remaining = Math.min(window, maximumTotal) - minimumTotal;
+
+  while (remaining > 0) {
+    const active = plan.sections
+      .map((section, index) => ({ section, index }))
+      .filter(({ section, index }) => tokens[index] < Math.min(section.max, window));
+    if (active.length === 0) break;
+
+    const weightTotal = total(active.map(({ section }) => section.weight));
+    const shares = active.map(({ section, index }) => {
+      const room = Math.min(section.max, window) - tokens[index];
+      const ideal = (remaining * section.weight) / weightTotal;
+      const base = Math.min(Math.floor(ideal), room);
+      return { index, section, room, base, fraction: ideal - Math.floor(ideal) };
+    });
+
+    let distributed = 0;
+    for (const share of shares) {
+      tokens[share.index] += share.base;
+      distributed += share.base;
+    }
+    remaining -= distributed;
+
+    if (remaining === 0) break;
+    if (distributed === 0) {
+      shares.sort((left, right) =>
+        right.fraction - left.fraction ||
+        right.section.weight - left.section.weight ||
+        left.index - right.index
+      );
+      for (const share of shares) {
+        if (remaining === 0) break;
+        if (tokens[share.index] < Math.min(share.section.max, window)) {
+          tokens[share.index] += 1;
+          remaining -= 1;
+        }
+      }
+    }
+  }
+
+  const allocations = plan.sections.map((section, index) => ({
+    ...section,
+    tokens: tokens[index],
+  }));
+  const allocated = total(allocations.map((allocation) => allocation.tokens));
+  return { window, allocations, unallocated: window - allocated };
 }
