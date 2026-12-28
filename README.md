@@ -25,6 +25,8 @@ unallocated  1392
 | `--jsonl` | off | Emit one JSON object per section instead of a table. |
 | `--help` | | Print usage and exit. |
 
+If `--window` is omitted, the planner uses the `window` value from `plan.ini`.
+
 ## plan.ini
 
 ```ini
